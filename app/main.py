@@ -11,6 +11,7 @@ from decimal import Decimal
 import jwt
 
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -39,6 +40,15 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Inventory Order Management System"
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://inventory-order-platform.vercel.app"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 password_hasher = PasswordHash.recommended()
