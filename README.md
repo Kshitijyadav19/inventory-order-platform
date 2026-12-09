@@ -1,4 +1,11 @@
 # 📦 Inventory & Order Management Platform
+## 🚀 Live Demo
+
+- **Frontend (Live Website):** https://inventory-order-platform.vercel.app
+- **Backend API:** https://inventory-order-platform.onrender.com
+- **API Documentation (Swagger):** https://inventory-order-platform.onrender.com/docs
+
+> Note: The backend is hosted on Render's free tier, so the first request after inactivity may take some time to respond.
 
 A full-stack inventory and order management application built to manage products, warehouses, stock allocation, customer orders, and payment processing.
 
