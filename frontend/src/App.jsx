@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-const API = "/api";
+const API = import.meta.env.VITE_API_BASE_URL || "/api";
 const money = (n) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(n || 0));
 const readToken = () => localStorage.getItem("stockpilot_token") || "";
 const saveToken = (t) => t ? localStorage.setItem("stockpilot_token", t) : localStorage.removeItem("stockpilot_token");
