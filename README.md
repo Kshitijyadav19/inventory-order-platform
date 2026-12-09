@@ -1,155 +1,233 @@
-# Inventory & Order Management Platform
+Inventory & Order Management Platform
+A full-stack inventory and order management application built with FastAPI, PostgreSQL, SQLAlchemy, React and Vite. It includes warehouse-level stock tracking, order reservations, inventory movement history and a Razorpay payment workflow that can be configured with Razorpay Test Mode credentials.
 
-A full-stack inventory and order management system built with **FastAPI, PostgreSQL, React and Razorpay (test mode)**. It handles products, warehouses, stock levels, orders and online payments, and keeps stock consistent with database transactions and row-level locking.
+The project is designed to run locally. It is not deployed to AWS. The codebase contains an optional private AWS S3 upload/download feature, but that feature requires separate AWS configuration and testing.
+Features
+Authentication
+- User registration and login.
+- JWT bearer-token authentication.
+- Password hashing using Argon2 through pwdlib.
+- Authenticated order access is scoped to the current user.
+Product and warehouse management
+- Create, view, update and delete products.
+- Store product name, SKU, category, price and stock quantity.
+- Create and view warehouses.
+- Maintain inventory records for product/warehouse combinations.
+- Enforce a unique product-and-warehouse pair.
+Inventory operations
+- Record stock-in and stock-out movements.
+- Prevent stock-out operations when available quantity is insufficient.
+- Maintain an inventory transaction history.
+- Retrieve movement history for an inventory record.
+Orders and stock reservations
+- Create orders containing multiple products.
+- Calculate order totals from product prices and requested quantities.
+- Check available inventory before creating an order.
+- Reserve stock across available inventory records.
+- Store exact per-order inventory allocations.
+- Cancel eligible pending orders and restore the exact quantities reserved by that order.
+- Use database transactions and row-locking queries (SELECT ... FOR UPDATE) in critical stock and order operations.
+Payments
+- Razorpay order creation and checkout verification endpoints.
+- Checkout signature verification using HMAC-SHA256.
+- Webhook signature verification.
+- Payment/order state checks and idempotency handling for repeated confirmation events.
+- Designed to work with Razorpay Test Mode credentials; payment endpoints return a configuration error when the required keys are absent.
+Optional file storage
+- Private S3 upload endpoint for authenticated users.
+- Upload size limit of 10 MB.
+- Server-side encryption (AES256) on uploaded objects.
+- Short-lived pre-signed download URLs (5 minutes).
+- Download-key ownership checks.
+- S3 is optional and is not configured by default. No AWS bucket, EC2 instance, RDS database or CloudWatch monitoring is provisioned by this project.
+Frontend and supporting services
+- React + Vite dashboard for products, warehouses, inventory and orders.
+- Redis service in the local Docker Compose setup.
+- Celery worker with a health-check task scaffold. Business notifications such as email or low-stock alerts are not implemented.
+Tech Stack
+Area	Technologies
+Backend	Python, FastAPI, Uvicorn
+API validation	Pydantic
+Database	PostgreSQL
+ORM	SQLAlchemy
+Database migrations	Alembic
+Authentication	JWT, OAuth2 password flow, pwdlib / Argon2
+Payments	Razorpay SDK, HMAC-SHA256 signature verification
+Background task foundation	Celery
+Message broker / cache service	Redis
+Optional object storage	AWS S3 via Boto3
+Frontend	React, Vite, JavaScript
+Testing	Pytest, FastAPI TestClient, HTTPX
+Local services	Docker, Docker Compose
 
-> **Live demo:** _coming soon_ &nbsp;|&nbsp; **API docs:** _coming soon_ (`/docs`)
 
-<!-- Add 3-4 screenshots here: dashboard, create order, Razorpay checkout, Swagger /docs
-![Dashboard](docs/screenshots/dashboard.png)
-![Swagger](docs/screenshots/swagger.png)
--->
-
-## Highlights
-
-- **30 REST endpoints** for auth, products, warehouses, inventory, orders and payments, with auto-generated Swagger / OpenAPI docs
-- **Safe stock handling:** order creation, cancellation, stock movements and payments run inside PostgreSQL transactions with row-level locks (`SELECT ... FOR UPDATE`) to prevent overselling and double processing
-- **Exact stock restore on cancel:** each order stores its inventory allocations, so cancelling restores the same stock that was reserved
-- **Inventory ledger:** every stock in/out movement is recorded and can be listed per inventory record
-- **Secure auth:** JWT bearer tokens, Argon2 password hashing, orders scoped to the logged-in user
-- **Razorpay (test mode):** payment order creation, HMAC-SHA256 signature verification for checkout and webhooks, idempotent payment confirmation
-- **React + Vite frontend** for products, inventory, orders and Razorpay checkout
-- **11 Alembic migrations**, Dockerfile and Docker Compose setup, Pytest tests
-
-## Tech Stack
-
-| Layer | Technologies |
-|---|---|
-| Backend | Python, FastAPI, Pydantic |
-| Database | PostgreSQL, SQLAlchemy ORM, Alembic |
-| Auth | JWT (PyJWT), Argon2 (pwdlib) |
-| Payments | Razorpay (test mode) |
-| Frontend | React, Vite |
-| DevOps | Docker, Docker Compose |
-| Testing | Pytest |
-
-## API Overview
-
-Interactive docs are available at `http://127.0.0.1:8000/docs` once the API is running.
-
-| Area | Endpoints |
-|---|---|
-| Auth | `POST /register`, `POST /login`, `GET /me` |
-| Products | `POST /products`, `GET /products`, `GET /products/{id}`, `PUT /products/{id}`, `DELETE /products/{id}` |
-| Warehouses | `POST /warehouses`, `GET /warehouses`, `GET /warehouses/{id}`, `PUT /warehouses/{id}`, `DELETE /warehouses/{id}` |
-| Inventory | `POST /inventory`, `GET /inventory`, `GET /inventory/{id}`, `PUT /inventory/{id}`, `DELETE /inventory/{id}` |
-| Stock movements | `POST /inventory/movement`, `GET /inventory/{id}/transactions` |
-| Orders | `POST /orders`, `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` |
-| Payments | `POST /orders/{id}/payments/razorpay`, `POST /payments/razorpay/verify`, `POST /webhooks/razorpay` |
-| Files (optional) | `POST /files/s3`, `GET /files/s3/download-url` |
-| Meta | `GET /` |
-
-## How It Works
-
-**Preventing overselling.** When an order is created, the inventory rows for the ordered products are locked with `SELECT ... FOR UPDATE` inside a single transaction. Stock is checked and reserved before the transaction commits, so two simultaneous orders cannot reserve the same units.
-
-**Cancelling orders.** Each order saves the exact inventory records and quantities it reserved (`order_inventory_allocations`). On cancel, those quantities are added back to the same records. Orders created before this table existed have no allocation history, so their cancellation is deliberately blocked instead of guessing.
-
-**Payments.** The backend creates the Razorpay order, the frontend completes checkout, and the backend verifies the returned signature (HMAC-SHA256) before marking anything as paid. The webhook endpoint verifies its own signature, locks the payment and order rows, and ignores repeated events. Payment status is never trusted from the client.
-
-## Project Structure
-
-```text
+Architecture
+React + Vite frontend
+        |
+        | HTTP requests (/api/*)
+        v
+FastAPI application
+        |
+        +---- PostgreSQL
+        |       Products, warehouses, inventory,
+        |       inventory transactions, orders,
+        |       order items, users and payments
+        |
+        +---- Redis
+        |       Celery broker / result backend
+        |
+        +---- Celery worker
+        |       Health-check task scaffold
+        |
+        +---- Razorpay
+        |       Payment order, checkout verification,
+        |       signed webhook handling (when configured)
+        |
+        +---- AWS S3 (optional)
+                Private file uploads and pre-signed downloads
+Project Structure
 inventory-order-platform/
-├── app/            # FastAPI app, models, payment and storage helpers
-├── migrations/     # Alembic migrations
-├── frontend/       # React + Vite dashboard
-├── tests/          # Pytest tests
+├── app/
+│   ├── main.py
+│   ├── database.py
+│   ├── models.py
+│   ├── payments.py
+│   ├── payment_security.py
+│   ├── storage.py
+│   ├── redis_client.py
+│   ├── celery_app.py
+│   └── tasks.py
+├── frontend/
+│   ├── src/
+│   ├── package.json
+│   └── vite.config.js
+├── migrations/
+│   └── versions/
+├── tests/
+│   ├── test_app.py
+│   └── test_payment_security.py
+├── .env.example
+├── alembic.ini
 ├── Dockerfile
 ├── docker-compose.yml
-├── alembic.ini
-└── requirements.txt
-```
+├── requirements.txt
+└── README.md
+Getting Started
+Prerequisites
+- Python 3.12
+- PostgreSQL 16 (if running without Docker)
+- Node.js and npm (for the React frontend)
+- Docker Desktop with Docker Compose (recommended for the backend services)
+1. Clone the repository
+git clone https://github.com/Kshitijyadav19/inventory-order-platform.git
+cd inventory-order-platform
+2. Configure environment variables
+On Windows Command Prompt:
+copy .env.example .env
+On macOS/Linux:
+cp .env.example .env
+Edit .env and replace the placeholder values. At minimum, set:
+- POSTGRES_PASSWORD to a strong local database password.
+- The password in DATABASE_URL to the same value.
+- JWT_SECRET_KEY to a long random secret.
+Generate a JWT secret with:
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+Do not commit .env or any real credentials.
+3. Start backend services with Docker Compose
+docker compose up -d --build
+This starts:
+- PostgreSQL
+- Redis
+- FastAPI API
+- Celery worker
+The API container applies Alembic migrations before starting the application.
 
-## Getting Started
-
-### Option A: Docker Compose
-
-1. Install and start Docker.
-2. Copy the environment file:
-   - Windows: `copy .env.example .env`
-   - Linux / macOS: `cp .env.example .env`
-3. Edit `.env`:
-   - Set a long random `POSTGRES_PASSWORD`.
-   - Set `DATABASE_URL` with the **same password** and the host **`db`** (the Compose service name), not `localhost`.
-   - Generate a `JWT_SECRET_KEY`:
-     `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-4. Start everything: `docker compose up -d --build`
-5. Open Swagger at http://127.0.0.1:8000/docs
-6. Useful commands: `docker compose ps`, `docker compose logs -f api`
-
-### Option B: Local PostgreSQL
-
-1. Create and activate a virtual environment:
-   - Windows: `py -m venv venv` then `venv\Scripts\activate`
-   - Linux / macOS: `python3 -m venv venv` then `source venv/bin/activate`
-2. Install dependencies: `python -m pip install -r requirements.txt`
-3. Copy `.env.example` to `.env`, set `DATABASE_URL` for your local PostgreSQL (host `localhost`) and a random `JWT_SECRET_KEY`.
-4. Run migrations: `alembic upgrade head`
-5. Start the API: `python -m uvicorn app.main:app --reload`
-
-### Run the React frontend
-
-Start the backend first, then in a second terminal:
-
-```bash
+Check service status:
+docker compose ps
+View API logs:
+docker compose logs -f api
+4. Start the React frontend
+Open a second terminal in the project root:
 cd frontend
 npm install
 npm run dev
-```
+Open the Vite URL shown in the terminal (normally http://127.0.0.1:5173).
 
-Open http://127.0.0.1:5173. The frontend talks to the API through the Vite development proxy.
+The Vite development server proxies /api/* requests to the FastAPI server on port 8000.
+5. Open API documentation
+- Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+Running Without Docker
+If you use an existing local PostgreSQL and Redis installation:
+1. Create a PostgreSQL database for the project.
+2. Copy .env.example to .env.
+3. Update DATABASE_URL to use your local PostgreSQL host (usually localhost rather than the Docker service name db).
+4. Update REDIS_URL, CELERY_BROKER_URL and CELERY_RESULT_BACKEND to point to your local Redis instance.
+5. Create and activate a virtual environment, then install dependencies:
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# macOS/Linux:
+source .venv/bin/activate
 
-## Running Tests
-
-```bash
 python -m pip install -r requirements.txt
+Apply migrations and start the API:
+alembic upgrade head
+python -m uvicorn app.main:app --reload
+Run the Celery worker in another terminal if you want to exercise the worker scaffold:
+celery -A app.celery_app.celery_app worker --loglevel=info
+Start the frontend separately using the commands in the previous section.
+API Overview
+The API is documented interactively at /docs. Main route groups include:
+Area	Routes
+Authentication	POST /register, POST /login, GET /me
+Products	/products and /products/{product_id}
+Warehouses	/warehouses and /warehouses/{warehouse_id}
+Inventory	/inventory, /inventory/{inventory_id}, POST /inventory/movement
+Inventory history	GET /inventory/{inventory_id}/transactions
+Orders	POST /orders, GET /orders, GET /orders/{order_id}, POST /orders/{order_id}/cancel
+Razorpay	POST /orders/{order_id}/payments/razorpay, POST /payments/razorpay/verify, POST /webhooks/razorpay
+Optional S3	POST /files/s3, GET /files/s3/download-url
+
+
+Use Swagger UI to inspect request schemas, response formats and authentication requirements.
+Razorpay Test Mode
+To test the payment flow:
+1. Create or use a Razorpay account and switch the dashboard to Test Mode.
+2. Add the test RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET values to your local .env.
+3. Restart the API.
+4. Create an order and request its Razorpay payment order.
+5. Complete the checkout using Razorpay test credentials and test payment details.
+6. Submit the checkout response to the payment verification endpoint.
+7. Configure a webhook endpoint in Razorpay Test Mode if you want to test webhook delivery.
+Never use live payment keys for local testing or commit payment secrets to Git.
+Optional AWS S3 Configuration
+The S3 endpoints are optional and do not deploy the application to AWS.
+
+To test them, you need to:
+1. Create a private S3 bucket in your AWS account.
+2. Configure a dedicated IAM identity with only the required access to that bucket.
+3. Configure AWS credentials locally (for example, with the AWS CLI).
+4. Set AWS_REGION and S3_BUCKET_NAME in .env.
+5. Restart the API and call the authenticated S3 endpoints from Swagger UI.
+The upload endpoint accepts a multipart form field named file and limits uploads to 10 MB. The download endpoint returns a pre-signed URL that expires after 5 minutes. Keep the bucket private and never place AWS access keys in source code or .env.example. AWS usage may incur charges.
+Database Migrations
+Apply migrations with:
+alembic upgrade head
+Review migration history with:
+alembic history
+Back up any database containing data before applying schema changes.
+Tests
+Install the project dependencies and run:
 python -m pytest -q
-```
-
-The current tests cover Razorpay checkout and webhook signature verification, rejection of invalid webhook signatures, and handling of unsupported webhook events.
-
-## Razorpay Test Mode (no real money)
-
-1. In the Razorpay dashboard, switch to **Test Mode** and create test API keys.
-2. Put `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and a separate `RAZORPAY_WEBHOOK_SECRET` in `.env`.
-3. Create an order with `POST /orders`.
-4. Create the payment order with the authenticated `POST /orders/{order_id}/payments/razorpay`.
-5. Complete checkout in the frontend; the returned signature fields are sent to `POST /payments/razorpay/verify`.
-6. To test webhooks locally, use a temporary secure tunnel and point the Razorpay webhook to it.
-
-Without Razorpay credentials the payment endpoints return `503`; the rest of the API keeps working.
-
-## Optional Features
-
-**Private AWS S3 file storage.** The API includes authenticated upload (`POST /files/s3`, max 10 MB, server-side encryption) and short-lived presigned download links (5 minutes). Users can only create links for their own uploads. It is optional and disabled until you set `AWS_REGION` and `S3_BUCKET_NAME` and configure AWS credentials locally. Keep the bucket private and never commit AWS keys.
-
-**Redis and Celery.** Docker Compose starts Redis and a Celery worker. The worker currently contains a health-check task only and is set up for future background jobs such as low-stock notifications.
-
-## Database Migrations
-
-Run `alembic upgrade head` for a new database, and back up existing databases before migrating. The latest migration adds order-to-inventory allocation records.
-
-## Limitations & Roadmap
-
-This is a portfolio project and is not production-hardened. Planned improvements:
-
-- [ ] Role-based authorization for write endpoints
-- [ ] Concurrency tests for order creation and cancellation
-- [ ] Pagination and filtering on list endpoints
-- [ ] Rate limiting and payment reconciliation
-- [ ] Email / low-stock notifications through Celery
-- [ ] Cloud deployment and CI pipeline
-
-## Author
-
-**Kshitij Yadav** &mdash; [GitHub](https://github.com/Kshitijyadav19)
+The included tests cover payment signature validation and webhook request handling. Configure a valid, disposable test environment before running tests; do not point test runs at a database containing important data.
+Security and Project Scope
+- Keep .env, payment credentials, AWS credentials and database passwords out of Git.
+- Use Razorpay Test Mode for development.
+- The project is a local portfolio/development application, not a production-hardened service.
+- Authorization is not consistently applied to every product, warehouse and inventory write route; do not treat the current API as production-ready multi-role access control.
+- The Celery worker currently contains a health-check task scaffold; email and low-stock notification workflows are not implemented.
+- S3 support is optional and requires independent AWS setup and verification.
+- Production use would require a security review, complete authorization coverage, operational monitoring, backups, rate limiting, payment reconciliation and broader integration/concurrency testing.
+License
+Add a license file if you intend to distribute this project under a specific open-source license.
